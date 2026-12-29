@@ -44,8 +44,11 @@ const ADB_TIMEOUT = 4; // seconds, per adb invocation
  */
 export default class GoogleTV {
     constructor() {
-        this._muted = false;
-        this._paused = false;
+        // Whether *we* muted/paused the TV (and so should be the one to
+        // undo it), as opposed to it already being muted/playing-paused
+        // for some unrelated reason when the call started.
+        this._mutedByUs = false;
+        this._pausedByUs = false;
         this._queue = Promise.resolve();
 
         this._launcher = new Gio.SubprocessLauncher({
@@ -104,14 +107,31 @@ export default class GoogleTV {
         return stdout.trim();
     }
 
-    async _keyevent(code) {
+    async _connect() {
         // Reconnecting is cheap/idempotent if already connected, and
         // necessary again if the TV rebooted or dropped off Wi-Fi.
         await this._adb(['connect', this._address]);
+    }
+
+    async _keyevent(code) {
         await this._adb([
             '-s', this._address,
             'shell', 'input', 'keyevent', `${code}`,
         ]);
+    }
+
+    /**
+     * Read the TV's actual STREAM_MUSIC mute state, so we never toggle mute
+     * blind: KEYCODE_VOLUME_MUTE is a toggle, so pressing it while the TV is
+     * already muted for an unrelated reason would unmute it instead.
+     *
+     * @returns {boolean|null} true/false if known, null if it couldn't be read
+     */
+    async _isMuted() {
+        const out = await this._adb(['-s', this._address, 'shell', 'dumpsys', 'audio']);
+        const match = out.match(/-\s*STREAM_MUSIC:\s*\n\s*Muted:\s*(true|false)/);
+
+        return match ? (match[1] === 'true') : null;
     }
 
     /**
@@ -127,45 +147,66 @@ export default class GoogleTV {
     }
 
     /**
-     * Mute the TV (and optionally pause media), if not already done by us.
-     * Safe to call more than once in a row; eg. for 'ringing' then 'talking'.
+     * Mute the TV (and optionally pause media). Checks the TV's actual mute
+     * state first and only mutes (and remembers to restore) if it wasn't
+     * already muted for some unrelated reason. Safe to call more than once
+     * in a row; eg. for 'ringing' then 'talking'.
      */
     muteVolume() {
         if (!this._enabled)
             return;
 
-        if (!this._muted) {
-            this._muted = true;
-            this._enqueue(() => this._keyevent(KEYCODE_VOLUME_MUTE))
-                .catch(e => debug(e, 'GoogleTV'));
-        }
+        this._enqueue(async () => {
+            await this._connect();
 
-        if (this._pauseMedia && !this._paused) {
-            this._paused = true;
-            this._enqueue(() => this._keyevent(KEYCODE_MEDIA_PAUSE))
-                .catch(e => debug(e, 'GoogleTV'));
-        }
+            if (!this._mutedByUs) {
+                const muted = await this._isMuted();
+
+                // Only take credit for muting it -- and so only restore it
+                // later -- if it was actually us who flipped it.
+                if (muted === false) {
+                    await this._keyevent(KEYCODE_VOLUME_MUTE);
+                    this._mutedByUs = true;
+                } else if (muted === null) {
+                    // Couldn't read state (older/different dumpsys format);
+                    // fall back to an optimistic toggle.
+                    await this._keyevent(KEYCODE_VOLUME_MUTE);
+                    this._mutedByUs = true;
+                }
+            }
+
+            if (this._pauseMedia && !this._pausedByUs) {
+                await this._keyevent(KEYCODE_MEDIA_PAUSE);
+                this._pausedByUs = true;
+            }
+        }).catch(e => debug(e, 'GoogleTV'));
     }
 
     /**
-     * Restore the TV's volume and media playback state, if we were the one
-     * who muted/paused it.
+     * Restore the TV's volume and media playback state, but only the parts
+     * we actually changed in muteVolume().
      */
     restore() {
         if (!this._enabled)
             return;
 
-        if (this._muted) {
-            this._muted = false;
-            this._enqueue(() => this._keyevent(KEYCODE_VOLUME_MUTE))
-                .catch(e => debug(e, 'GoogleTV'));
-        }
+        this._enqueue(async () => {
+            if (this._mutedByUs) {
+                await this._connect();
 
-        if (this._paused) {
-            this._paused = false;
-            this._enqueue(() => this._keyevent(KEYCODE_MEDIA_PLAY))
-                .catch(e => debug(e, 'GoogleTV'));
-        }
+                const muted = await this._isMuted();
+
+                if (muted !== false)
+                    await this._keyevent(KEYCODE_VOLUME_MUTE);
+
+                this._mutedByUs = false;
+            }
+
+            if (this._pausedByUs) {
+                await this._keyevent(KEYCODE_MEDIA_PLAY);
+                this._pausedByUs = false;
+            }
+        }).catch(e => debug(e, 'GoogleTV'));
     }
 
     destroy() {

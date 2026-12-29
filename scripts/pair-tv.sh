@@ -19,81 +19,83 @@ if ! command -v adb >/dev/null 2>&1; then
 fi
 
 echo
-bold "=== Google TV koppelen aan GSConnect ==="
+bold "=== Pair a Google TV with GSConnect ==="
 echo
-echo "Zorg dat op de TV Developer options aan staan (Instellingen > Systeem >"
-echo "Over > 7x op het build-nummer tikken), en daar 'Wireless debugging' aan"
-echo "staat (Instellingen > Systeem > Developer options > Wireless debugging)."
+echo "Make sure Developer options are enabled on the TV (Settings > System >"
+echo "About > tap the build number 7 times), and that 'Wireless debugging'"
+echo "is turned on there (Settings > System > Developer options > Wireless"
+echo "debugging)."
 echo
 
-read -rp "Is deze TV al eerder gepaird met dit apparaat? [j/N] " already_paired
+read -rp "Has this TV already been paired with this computer before? [y/N] " already_paired
 already_paired="${already_paired,,}"
 
-if [[ "$already_paired" != "j" && "$already_paired" != "y" ]]; then
+if [[ "$already_paired" != "y" ]]; then
     echo
-    echo "Open op de TV: Wireless debugging > 'Pair device with pairing code'."
-    echo "Dat toont een IP:poort en een 6-cijferige code."
+    echo "On the TV, open: Wireless debugging > 'Pair device with pairing code'."
+    echo "That shows an IP:port and a 6-digit code."
     echo
-    read -rp "IP:poort voor pairen (bv. 192.168.1.50:37123): " pair_addr
-    read -rp "Pairingcode (6 cijfers): " pair_code
+    read -rp "IP:port for pairing (e.g. 192.168.1.50:37123): " pair_addr
+    read -rp "Pairing code (6 digits): " pair_code
 
     echo
-    echo "Pairen..."
+    echo "Pairing..."
     if ! adb pair "$pair_addr" "$pair_code"; then
-        echo "Pairen is mislukt. Controleer IP, poort en code en probeer opnieuw."
+        echo "Pairing failed. Check the IP, port and code and try again."
         exit 1
     fi
 fi
 
 echo
-echo "Ga terug naar het hoofdscherm van 'Wireless debugging' op de TV. Daar"
-echo "staat een ANDER IP:poort-paar (los van het pairing-scherm) -- dat is"
-echo "voor de daadwerkelijke verbinding."
+echo "Go back to the main 'Wireless debugging' screen on the TV. It shows a"
+echo "DIFFERENT IP:port pair (separate from the pairing screen) -- that's the"
+echo "one used for the actual connection."
 echo
-read -rp "IP:poort om te verbinden (bv. 192.168.1.50:39965): " address
+read -rp "IP:port to connect to (e.g. 192.168.1.50:39965): " address
 
 echo
-echo "Verbinden..."
+echo "Connecting..."
 if ! adb connect "$address"; then
-    echo "Verbinden is mislukt. Controleer of het IP/poort nog klopt (dit"
-    echo "ververst na een herstart van de TV) en of je de prompt op de TV"
-    echo "hebt geaccepteerd."
+    echo "Connecting failed. Check that the IP/port is still correct (it"
+    echo "changes after the TV reboots) and that you accepted the prompt on"
+    echo "the TV."
     exit 1
 fi
 
-# Accept the on-TV "allow debugging" prompt before this works; adb connect
-# above succeeds at the TCP level either way, so confirm with a real command.
+# The on-TV "allow debugging" prompt needs to be accepted before this works;
+# adb connect above succeeds at the TCP level either way, so confirm with an
+# actual command.
 echo
-echo "Controleren of de verbinding echt werkt..."
+echo "Checking that the connection really works..."
 if ! adb -s "$address" shell true </dev/null 2>/dev/null; then
-    echo "Verbonden, maar de TV accepteert nog geen commando's."
-    echo "Bevestig het 'Allow debugging?'-pop-up op de TV (idealiter met"
-    echo "'always allow from this computer') en run dit script opnieuw."
+    echo "Connected, but the TV isn't accepting commands yet."
+    echo "Confirm the 'Allow debugging?' prompt on the TV (ideally with"
+    echo "'always allow from this computer') and run this script again."
     exit 1
 fi
 
-echo "OK, verbinding werkt."
+echo "OK, the connection works."
 echo
 adb -s "$address" shell dumpsys audio </dev/null 2>/dev/null | grep -A2 '^- STREAM_MUSIC:' || true
 
 echo
-read -rp "Live test doen? Zet geluid aan op de TV en druk Enter, of 'n' om over te slaan: " do_test
+read -rp "Run a live test? Turn on some sound on the TV and press Enter, or 'n' to skip: " do_test
 if [[ "${do_test,,}" != "n" ]]; then
-    echo "Muten..."
+    echo "Muting..."
     adb -s "$address" shell input keyevent 164 </dev/null
-    read -rp "Is het geluid nu stil? [j/N] " heard_mute
-    echo "Terugzetten..."
+    read -rp "Is the sound silent now? [y/N] " heard_mute
+    echo "Restoring..."
     adb -s "$address" shell input keyevent 164 </dev/null
-    if [[ "${heard_mute,,}" != "j" && "${heard_mute,,}" != "y" ]]; then
+    if [[ "${heard_mute,,}" != "y" ]]; then
         echo
-        echo "Hmm, geen bevestigd geluidsverschil. Mogelijk loopt het geluid"
-        echo "van deze TV via HDMI-CEC naar een soundbar/AVR die niet"
-        echo "reageert op de Android-mute. Check de README (Known limitations)."
+        echo "Hmm, no confirmed difference in sound. This TV's audio may be"
+        echo "routed over HDMI-CEC to a soundbar/AVR that doesn't respond to"
+        echo "the Android mute. See the README's Known limitations section."
     fi
 fi
 
 echo
-read -rp "Ook media pauzeren bij een gesprek (naast muten)? [J/n] " pause_media
+read -rp "Also pause media during a call (in addition to muting)? [Y/n] " pause_media
 if [[ "${pause_media,,}" == "n" ]]; then
     pause_media_json="false"
 else
@@ -110,14 +112,14 @@ cat > "$CONFIG" <<EOF
 EOF
 
 echo
-bold "Config weggeschreven naar $CONFIG"
+bold "Config written to $CONFIG"
 echo
-echo "GSConnect's achtergrondproces herstarten zodat dit meteen actief is?"
-read -rp "[J/n] " restart_now
+echo "Restart GSConnect's background service so this is active right away?"
+read -rp "[Y/n] " restart_now
 if [[ "${restart_now,,}" != "n" ]]; then
     pkill -f 'gsconnect.*service/daemon.js' 2>/dev/null || true
-    echo "Gedaan. Het proces start vanzelf opnieuw zodra GSConnect het nodig heeft."
+    echo "Done. It restarts automatically as soon as GSConnect needs it."
 fi
 
 echo
-bold "Klaar! Bel je telefoon om te testen."
+bold "All set! Call your phone to test it."

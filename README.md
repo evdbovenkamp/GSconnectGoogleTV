@@ -20,9 +20,13 @@ players: when a call starts ringing/is answered, and when it ends.
 
 The TV itself is controlled with `adb shell input keyevent ...`:
 
-- `KEYCODE_VOLUME_MUTE` (164) — a real toggle, verified against the TV's own
-  reported mute state (`dumpsys audio`, `STREAM_MUSIC: Muted`), so it mutes once
-  and un-mutes once, however many ringing/talking events fire in between.
+- `KEYCODE_VOLUME_MUTE` (164) is a real toggle, not a "set muted" command, so
+  it's never pressed blind: before every mute/restore, the TV's own reported
+  mute state is read (`dumpsys audio`, `STREAM_MUSIC: Muted`). It only mutes
+  (and later restores) if the TV wasn't already muted for some unrelated
+  reason, and only presses the key when the actual state disagrees with what's
+  wanted — so it's safe how ever many ringing/talking events fire in between,
+  and it won't unmute a TV you'd muted yourself before the call.
 - `KEYCODE_MEDIA_PAUSE` / `KEYCODE_MEDIA_PLAY` (127 / 126), optional, pauses
   playback (e.g. a paused YouTube/Netflix video) instead of just muting.
 
@@ -145,10 +149,18 @@ delete it yourself if you want it gone.
   rather than the TV's own speakers, behaviour depends on whether your setup
   passes the mute state through CEC. Verified working on a Google TV
   streaming device outputting over HDMI to a TV; your setup may differ.
+- **GSConnect updates overwrite this patch.** extensions.gnome.org (and
+  GSConnect's own update mechanism) replaces `telephony.js` and
+  `components/index.js` wholesale, silently dropping this integration. After
+  any GSConnect update, just re-run `./install.sh` (safe to run repeatedly;
+  `patch -N` skips a patch that's already applied). `uninstall.sh` reverts by
+  applying the patches in reverse rather than restoring a saved copy, so it
+  stays correct even across GSConnect updates.
 - Only tested against the GSConnect version current as of this writing. If
-  upstream changes `telephony.js` significantly, `install.sh`'s patches may
-  fail to apply — see `gsconnect-googletv/patches/*.patch` and apply the hook
-  shown there by hand.
+  upstream changes those two files significantly, the patches in
+  `gsconnect-googletv/patches/*.patch` may fail to apply — open the patch
+  file, see the few lines of context it expects, and apply the same hook by
+  hand.
 
 ## License
 
