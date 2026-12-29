@@ -1,0 +1,63 @@
+--- a/service/plugins/telephony.js	2026-12-29 11:55:17.289472883 +0100
++++ b/service/plugins/telephony.js	2026-12-29 11:55:17.290342267 +0100
+@@ -52,6 +52,7 @@
+         // Neither of these are crucial for the plugin to work
+         this._mpris = Components.acquire('mpris');
+         this._mixer = Components.acquire('pulseaudio');
++        this._googletv = Components.acquire('googletv');
+     }
+ 
+     handlePacket(packet) {
+@@ -92,6 +93,10 @@
+         // Media Playback
+         if (this._mpris && this.settings.get_boolean(`${eventType}-pause`))
+             this._mpris.pauseAll();
++
++        // Google TV
++        if (this._googletv !== undefined)
++            this._googletv.muteVolume();
+     }
+ 
+     /**
+@@ -109,6 +114,10 @@
+         // Mixer Volume
+         if (this._mixer)
+             this._mixer.restore();
++
++        // Google TV
++        if (this._googletv)
++            this._googletv.restore();
+     }
+ 
+     /**
+@@ -192,6 +201,10 @@
+ 
+             // TRANSLATORS: The phone is ringing
+             body = _('Incoming call');
++
++            if (this._googletv && this._googletv.enabled)
++                body += '\n' + _('TV volume muted');
++
+             buttons = [{
+                 action: 'muteCall',
+                 // TRANSLATORS: Silence the actively ringing call
+@@ -207,6 +220,9 @@
+ 
+             // TRANSLATORS: A phone call is active
+             body = _('Ongoing call');
++
++            if (this._googletv && this._googletv.enabled)
++                body += '\n' + _('TV volume muted');
+         }
+ 
+         this.device.showNotification({
+@@ -239,6 +255,9 @@
+         if (this._mpris !== undefined)
+             this._mpris = Components.release('mpris');
+ 
++        if (this._googletv !== undefined)
++            this._googletv = Components.release('googletv');
++
+         super.destroy();
+     }
+ });

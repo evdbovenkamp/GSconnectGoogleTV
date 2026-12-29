@@ -1,0 +1,5 @@
+.backup/
+*.orig
+googletv.json
+!config.example.json
+.DS_Store

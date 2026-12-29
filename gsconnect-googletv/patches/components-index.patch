@@ -1,0 +1,18 @@
+--- a/service/components/index.js	2026-12-29 11:55:17.291178970 +0100
++++ b/service/components/index.js	2026-12-29 11:55:17.292011009 +0100
+@@ -5,6 +5,7 @@
+ import * as atspi from './atspi.js';
+ import * as clipboard from './clipboard.js';
+ import * as contacts from './contacts.js';
++import * as googletv from './googletv.js';
+ import * as input from './input.js';
+ import * as mpris from './mpris.js';
+ import * as notification from './notification.js';
+@@ -20,6 +21,7 @@
+     atspi,
+     clipboard,
+     contacts,
++    googletv,
+     input,
+     mpris,
+     notification,
