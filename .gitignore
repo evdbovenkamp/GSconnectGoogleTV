@@ -3,3 +3,9 @@
 googletv.json
 !config.example.json
 .DS_Store
+
+# Android build output / local toolchain config (tv-companion-app/)
+tv-companion-app/**/build/
+tv-companion-app/.gradle/
+tv-companion-app/local.properties
+*.apk
