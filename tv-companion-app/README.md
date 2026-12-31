@@ -32,6 +32,11 @@ doesn't.
 - `CALL_END`: undoes only what that `CALL_START` actually changed — so a TV
   that was already muted (or already paused) for some unrelated reason stays
   that way.
+- Two safety nets against the TV being stuck muted if a `CALL_END` is ever
+  lost (eg. a brief network drop on the PC side): raising the volume (on the
+  remote, another app, Settings — anything) while muted for a call restores
+  everything immediately, same as a real `CALL_END`; and if nothing
+  restores it within 3 hours, it restores itself automatically.
 - Pausing tries two mechanisms: a media-button event (needs the playing app
   to have an active `MediaSession`) and requesting transient audio focus
   (the standard Android way of asking whatever's playing to pause/duck for

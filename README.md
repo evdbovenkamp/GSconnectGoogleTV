@@ -217,6 +217,13 @@ other Android app — this project's `uninstall.sh` only touches the PC side.
   rather than the TV's own speakers, behaviour depends on whether your setup
   passes the mute state through CEC. Verified working on a Google TV
   streaming device outputting over HDMI to a TV; your setup may differ.
+- **A failed delivery to the companion app is logged, not silent**: if a
+  `CALL_START`/`CALL_END` can't reach the TV (eg. a brief network drop),
+  it's logged via `logError()` regardless of GSConnect's debug setting —
+  check `journalctl --user` for `GoogleTV.muteVolume`/`GoogleTV.restore` if
+  muting ever seems to get stuck. The companion app also has its own
+  safety nets for a lost `CALL_END` specifically — see its
+  [README](tv-companion-app/README.md#what-it-does).
 - **GSConnect updates overwrite this patch.** extensions.gnome.org (and
   GSConnect's own update mechanism) replaces `telephony.js` and
   `components/index.js` wholesale, silently dropping this integration. After

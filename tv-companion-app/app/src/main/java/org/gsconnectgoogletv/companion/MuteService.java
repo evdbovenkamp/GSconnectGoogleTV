@@ -4,7 +4,10 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.PixelFormat;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -46,6 +49,24 @@ public class MuteService extends Service {
     private static final String CALL_CHANNEL_ID = "call_mute_alert";
     private static final int CALL_NOTIFICATION_ID = 2;
 
+    /**
+     * If neither a CALL_END nor a manual override has arrived within this
+     * long after a CALL_START, restore everything anyway. A safety net
+     * against a lost/failed CALL_END leaving the TV muted indefinitely.
+     */
+    private static final long SAFETY_TIMEOUT_MS = 3 * 60 * 60 * 1000; // 3 hours
+
+    // AudioManager sends these on every Android version this app supports,
+    // but they're not part of the public SDK (no Java constant to reference,
+    // @hide'd from the stub android.jar) -- so the literal strings, which
+    // have been stable for over a decade, are used directly instead.
+    private static final String ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION";
+    private static final String ACTION_STREAM_MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION";
+    private static final String EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE";
+    private static final String EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE";
+    private static final String EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE";
+    private static final String EXTRA_STREAM_VOLUME_MUTED = "android.media.EXTRA_STREAM_VOLUME_MUTED";
+
     private ServerSocket serverSocket;
     private Thread acceptThread;
     private volatile boolean running = false;
@@ -62,6 +83,39 @@ public class MuteService extends Service {
     private WindowManager windowManager;
     private android.view.View overlayView;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable safetyTimeout = () ->
+            restoreNow("no CALL_END within " + (SAFETY_TIMEOUT_MS / 60_000) + " minutes");
+
+    /**
+     * Detects the TV's volume/mute being changed by anything other than this
+     * service -- the remote's own volume keys, another app, the Settings UI
+     * -- while we're holding it muted/paused for a call, and treats that as
+     * "the user wants it back", regardless of whether CALL_END ever arrives.
+     * Both are system-protected broadcasts AudioManager sends on every
+     * Android TV / Google TV device, not something tied to a specific
+     * remote or OEM skin (ACTION_STREAM_MUTE_CHANGED since API 28;
+     * ACTION_VOLUME_CHANGED on every version this app supports).
+     */
+    private final BroadcastReceiver volumeOverrideReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+            int stream = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1);
+            if (stream != AudioManager.STREAM_MUSIC)
+                return;
+
+            if (ACTION_STREAM_MUTE_CHANGED.equals(action)) {
+                boolean muted = intent.getBooleanExtra(EXTRA_STREAM_VOLUME_MUTED, true);
+                if (!muted)
+                    onManualOverride();
+            } else if (ACTION_VOLUME_CHANGED.equals(action)) {
+                int value = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1);
+                int prev = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1);
+                if (value > prev)
+                    onManualOverride();
+            }
+        }
+    };
 
     @Override
     public void onCreate() {
@@ -69,6 +123,11 @@ public class MuteService extends Service {
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         prefs = new Prefs(this);
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(ACTION_STREAM_MUTE_CHANGED);
+        filter.addAction(ACTION_VOLUME_CHANGED);
+        registerReceiver(volumeOverrideReceiver, filter);
 
         startForeground(NOTIFICATION_ID, buildNotification());
         startListening();
@@ -93,6 +152,11 @@ public class MuteService extends Service {
             } catch (IOException ignored) {
             }
         }
+        try {
+            unregisterReceiver(volumeOverrideReceiver);
+        } catch (RuntimeException ignored) {
+        }
+        mainHandler.removeCallbacks(safetyTimeout);
         hideOverlay();
         super.onDestroy();
     }
@@ -328,6 +392,8 @@ public class MuteService extends Service {
             if (mutedByUs || pausedByUs) {
                 showCallAlert();
                 showOverlay();
+                mainHandler.removeCallbacks(safetyTimeout);
+                mainHandler.postDelayed(safetyTimeout, SAFETY_TIMEOUT_MS);
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "onCallStart failed", e);
@@ -335,7 +401,27 @@ public class MuteService extends Service {
     }
 
     private synchronized void onCallEnd() {
+        restoreNow("CALL_END received");
+    }
+
+    /** See volumeOverrideReceiver. */
+    private synchronized void onManualOverride() {
+        if (mutedByUs || pausedByUs)
+            restoreNow("volume/mute changed by something other than this app");
+    }
+
+    /**
+     * Undoes only what this service actually changed (mutedByUs/pausedByUs),
+     * whatever the reason: a real CALL_END, the safety timeout, or the user
+     * overriding it manually. Safe to call redundantly -- eg. if the volume
+     * was already raised manually and the real CALL_END arrives afterwards,
+     * the adjustStreamVolume/sendMediaKey calls below are then harmless
+     * no-ops.
+     */
+    private synchronized void restoreNow(String reason) {
         try {
+            mainHandler.removeCallbacks(safetyTimeout);
+
             if (mutedByUs) {
                 audioManager.adjustStreamVolume(
                         AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
@@ -354,8 +440,9 @@ public class MuteService extends Service {
 
             hideCallAlert();
             hideOverlay();
+            Log.i(TAG, "restored (" + reason + ")");
         } catch (RuntimeException e) {
-            Log.w(TAG, "onCallEnd failed", e);
+            Log.w(TAG, "restoreNow failed", e);
         }
     }
 

@@ -225,7 +225,7 @@ export default class GoogleTV {
 
         if (this._method === 'app') {
             this._enqueue(() => this._appSend('CALL_START'))
-                .catch(e => debug(e, 'GoogleTV'));
+                .catch(e => logError(e, 'GoogleTV.muteVolume'));
             return;
         }
 
@@ -252,7 +252,7 @@ export default class GoogleTV {
                 await this._keyevent(KEYCODE_MEDIA_PAUSE);
                 this._pausedByUs = true;
             }
-        }).catch(e => debug(e, 'GoogleTV'));
+        }).catch(e => logError(e, 'GoogleTV.muteVolume'));
     }
 
     /**
@@ -265,7 +265,7 @@ export default class GoogleTV {
 
         if (this._method === 'app') {
             this._enqueue(() => this._appSend('CALL_END'))
-                .catch(e => debug(e, 'GoogleTV'));
+                .catch(e => logError(e, 'GoogleTV.restore'));
             return;
         }
 
@@ -285,7 +285,7 @@ export default class GoogleTV {
                 await this._keyevent(KEYCODE_MEDIA_PLAY);
                 this._pausedByUs = false;
             }
-        }).catch(e => debug(e, 'GoogleTV'));
+        }).catch(e => logError(e, 'GoogleTV.restore'));
     }
 
     destroy() {
