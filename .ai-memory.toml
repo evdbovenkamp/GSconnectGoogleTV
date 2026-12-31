@@ -1,0 +1,21 @@
+# .ai-memory.toml — koppelt deze repository aan het centrale ai-memory.
+# Commit dit bestand: elke checkout (elke computer, elke mapnaam) gebruikt dan
+# hetzelfde projectgeheugen. Geen geheimen in dit bestand. Uitleg:
+# /opt/ai-memory-docs/PROJECTBEHEER.md op de server.
+workspace = "eigen-projecten"
+project   = "gsconnecttv"
+
+# Bij sessiestart een compacte projectbrief (~1000 tokens).
+[briefing]
+inject_on_session_start = "true"
+max_chars = 4000
+
+# "false" bij afwijkende stack/klantwerk: keuzes uit dit project nooit naar het algemene profiel.
+[profile]
+contribute = "true"
+consume    = "true"
+
+# Nooit vastleggen (best-effort; de server redigeert daarnaast geheimen).
+[capture]
+ignore_paths = [".env", ".env.*", "**/.env", "**/.env.*", "**/*.pem", "**/*.key",
+                "**/id_rsa*", "**/id_ed25519*", "secrets/**", "storage/logs/**", "**/auth.json"]
